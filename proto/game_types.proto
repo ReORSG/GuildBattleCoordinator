@@ -423,6 +423,7 @@ message StatusAbnormalityState {
   StatusAbnormalityID status_id = 1; // 現在付与されている状態異常ID.
   uint32 elapsed_turns = 2; // 状態異常付与ターンを1として数える経過ターン数. 同一状態異常の再付与時は1へ戻す.
   uint32 poison_cycle_turns = 3; // 毒ダメージの3ターン周期を管理する経過カウント. 毒以外では0. 毒再付与時はリセットしない.
+  uint32 poison_strength_permille = 4; // Poison: 100 or 200. Other statuses: 0.
 }
 
 message SkillBattleState {
