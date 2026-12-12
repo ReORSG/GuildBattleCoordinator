@@ -2,7 +2,10 @@ use crate::{
     coordinator::{Coordinator, Endpoint},
     transport::Error,
 };
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use tokio::sync::Mutex;
+
+use super::operations::{self, Listener, Operations};
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
@@ -12,6 +15,26 @@ struct Config {
     endpoints: Vec<Endpoint>,
     kubernetes: Option<crate::discovery::Kubernetes>,
     reconcile_seconds: u64,
+    operations: Option<Listener>,
+}
+
+pub(super) struct EndpointSource {
+    endpoints: Vec<Endpoint>,
+    kubernetes: Option<crate::discovery::Kubernetes>,
+}
+
+impl EndpointSource {
+    pub async fn discover(&self) -> Result<Vec<Endpoint>, Error> {
+        match &self.kubernetes {
+            Some(kubernetes) => kubernetes.endpoints().await,
+            None => Ok(self.endpoints.clone()),
+        }
+    }
+}
+
+pub(super) fn unix_micros(now: time::OffsetDateTime) -> Result<u64, std::num::TryFromIntError> {
+    // UNIX microseconds = UNIX nanoseconds / 1,000.
+    u64::try_from(now.unix_timestamp_nanos() / 1000)
 }
 pub async fn run() -> Result<(), Error> {
     let path = std::env::args()
@@ -26,17 +49,35 @@ pub async fn run() -> Result<(), Error> {
     }
     let client =
         crate::transport::internal_client(&config.internal_ca, &config.internal_identity).await?;
-    let mut coordinator = Coordinator::new(client, config.private_url);
+    let state = Operations {
+        coordinator: Arc::new(Mutex::new(Coordinator::new(client, config.private_url))),
+        endpoints: Arc::new(EndpointSource {
+            endpoints: config.endpoints,
+            kubernetes: config.kubernetes,
+        }),
+    };
+    let listener = async {
+        match config.operations {
+            Some(listener) => operations::serve(listener, state.clone()).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        result = listener => result,
+        result = reconcile_periodically(&state, config.reconcile_seconds) => result,
+        signal = tokio::signal::ctrl_c() => { signal?; Ok(()) }
+    }
+}
+
+async fn reconcile_periodically(state: &Operations, seconds: u64) -> Result<(), Error> {
     let mut completed = BTreeSet::new();
-    let mut interval = tokio::time::interval(Duration::from_secs(config.reconcile_seconds));
+    let mut interval = tokio::time::interval(Duration::from_secs(seconds));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        tokio::select! {
-            signal=tokio::signal::ctrl_c()=>{ signal?; return Ok(()); }
-            _=interval.tick()=>{}
-        }
+        interval.tick().await;
         let now = time::OffsetDateTime::now_utc().to_offset(time::UtcOffset::from_hms(9, 0, 0)?);
-        let micros = u64::try_from(now.unix_timestamp_nanos() / 1000)?;
+        let micros = unix_micros(now)?;
+        let mut coordinator = state.coordinator.lock().await;
         // YYYYMMDD = year * 10000 + month * 100 + day.
         let ymd = now.year() as u64 * 10_000
             + u64::from(u8::from(now.month())) * 100
@@ -65,16 +106,13 @@ pub async fn run() -> Result<(), Error> {
                 }
             }
         }
-        let endpoints = match &config.kubernetes {
-            Some(kubernetes) => match kubernetes.endpoints().await {
-                Ok(endpoints) => endpoints,
-                // A discovery outage is not proof that every owner disappeared.
-                Err(_) => {
-                    eprintln!("EndpointSlice discovery failed");
-                    continue;
-                }
-            },
-            None => config.endpoints.clone(),
+        let endpoints = match state.endpoints.discover().await {
+            Ok(endpoints) => endpoints,
+            // A discovery outage is not proof that every owner disappeared.
+            Err(_) => {
+                eprintln!("EndpointSlice discovery failed");
+                continue;
+            }
         };
         match coordinator.reconcile(&endpoints, micros).await {
             Ok(unassigned) if !unassigned.is_empty() => {
