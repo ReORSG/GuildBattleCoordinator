@@ -63,7 +63,7 @@ message ValidateAccountSessionResponse {
 }
 
 message RevokeDiscordSessionsRequest {
-  uint64 discord_user_id = 1; // 必要Roleを保持しなくなったDiscordUserID
+  uint64 discord_user_id = 1; // 必要Roleを保持しなくなった検証済み非0 DiscordUserID。0は400
 }
 
 message RevokeDiscordSessionsResponse {
@@ -184,7 +184,7 @@ message GetGuildBattleAssignmentRequest {
 
 message GetGuildBattleAssignmentResponse {
   bool exists = 1; // GameServer割当が存在する場合true
-  string game_server_instance_id = 2; // `Exists=true`の場合の所有GameServer Instance ID
+  string game_server_instance_id = 2; // `Exists=true`の場合は非空の所有GameServer Instance ID、falseは空文字
 }
 
 message SaveGuildBattlePartyRequest {
@@ -269,8 +269,8 @@ message GuildBattleCoordinationState {
   uint64 start_at = 2; // Database上の開戦予定時刻
   uint64 end_at = 3; // Database上の終了予定時刻
   game.model.GuildBattleStatus status = 4; // Database上の現在状態. 本レスポンスでは`scheduled`
-  bool has_assignment = 5; // `game_server_instance_id`がNULLでない場合true
-  string game_server_instance_id = 6; // `HasAssignment=true`の場合の割当先GameServer Instance ID
+  bool has_assignment = 5; // `game_server_instance_id`が空文字でない場合true
+  string game_server_instance_id = 6; // `HasAssignment=true`の場合は非空の割当先GameServer Instance ID、falseは空文字
 }
 
 message GetGuildBattleFormationRequest {
@@ -396,7 +396,7 @@ message DeleteUnassignedGuildBattlesResponse {
 
 message SaveErrorLogRequest {
   uint64 time = 1; // GameServerの受信時刻
-  uint64 guild_battle_id = 2; // 騎士団戦に紐づく場合の騎士団戦ID. 騎士団戦未生成の時間帯エラー等では`0`を指定し, Database保存時はNULLとして扱う
+  uint64 guild_battle_id = 2; // 騎士団戦に紐づく場合の騎士団戦ID. 騎士団戦未生成の時間帯エラー等では`0`を指定し, Database保存時も0として扱う
   string error_log = 3; // 追記するエラーログ文字列
 }
 

@@ -33,8 +33,8 @@ enum ReviveState {
 message GuildBattlePartyCharacter {
   uint32 character_id = 1;
   uint32 priority_position = 2;
-  repeated uint32 follower_character_id = 3; // 必ず2要素. indexが従者枠番号(0,1). 空枠はuint32最大値(4294967295).
-  repeated uint32 ability_id = 4; // 必ず2要素. indexがAbility枠番号(0,1). 空枠はuint32最大値(4294967295).
+  repeated uint32 follower_character_id = 3; // 必ず2要素. indexが従者枠番号(0,1). 空枠は0。
+  repeated uint32 ability_id = 4; // 必ず2要素. indexがAbility枠番号(0,1). 空枠は0。
   uint32 main_skill_id = 5;
   uint32 party_slot_no = 6; // 0..9. 固定長配列上の編成スロットID.
   float facility_adjusted_attack = 7; // Preload時点の基礎攻撃力 + 武器庫Lv*10.

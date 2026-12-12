@@ -346,16 +346,16 @@ message GuildBattleCbcStatus {
 message ArenaPartyCharacter {
   uint32 character_id = 1;
   uint32 position = 2; // FormationSlotID.
-  repeated uint32 follower_character_id = 3; // Exactly 2 elements. Empty uses uint32 max.
-  repeated uint32 ability_id = 4; // Exactly 2 elements. Empty uses uint32 max.
+  repeated uint32 follower_character_id = 3; // Exactly 2 elements. Empty uses 0.
+  repeated uint32 ability_id = 4; // Exactly 2 elements. Empty uses 0.
   uint32 main_skill_id = 5;
 }
 
 message GuildBattlePartyCharacter {
-  uint32 character_id = 1; // uint32 max means unused element.
+  uint32 character_id = 1; // 0 means unused element; see API Payload for the full empty record.
   uint32 priority_position = 2; // FormationSlotID.
-  repeated uint32 follower_character_id = 3; // Exactly 2 elements. Empty uses uint32 max.
-  repeated uint32 ability_id = 4; // Exactly 2 elements. Empty uses uint32 max.
+  repeated uint32 follower_character_id = 3; // Exactly 2 elements. Empty uses 0.
+  repeated uint32 ability_id = 4; // Exactly 2 elements. Empty uses 0.
   uint32 main_skill_id = 5;
 }
 
@@ -816,9 +816,9 @@ message GetGuildDetailResponse {
   GuildFacilityLevels levels = 6;
   GuildBattleStartTime daytime_start_time = 7; // Currently effective time.
   GuildBattleStartTime nighttime_start_time = 8; // Currently effective time.
-  optional GuildBattleStartTime pending_daytime_start_time = 9; // Present only before effective_at.
-  optional GuildBattleStartTime pending_nighttime_start_time = 10; // Present only before effective_at.
-  optional uint64 pending_start_time_effective_at = 11; // UNIX epoch seconds; absent if no pending change.
+  optional GuildBattleStartTime pending_daytime_start_time = 9; // 未予約時は0を明示。予約有無はpending_start_time_effective_at != 0。
+  optional GuildBattleStartTime pending_nighttime_start_time = 10; // 未予約時は0を明示。予約有無はpending_start_time_effective_at != 0。
+  optional uint64 pending_start_time_effective_at = 11; // UNIX epoch seconds; 未予約は0を明示。
 }
 message UpdateGuildBattleStartTimesRequest { string access_token = 1; uint64 player_id = 2; uint64 guild_id = 3; optional GuildBattleStartTime daytime_start_time = 4; optional GuildBattleStartTime nighttime_start_time = 5; }
 message UpdateGuildBattleStartTimesResponse { uint64 effective_at = 1; }
