@@ -18,6 +18,14 @@ impl Coordinator {
                 },
             )
             .await?;
+        let locked: std::collections::BTreeSet<_> =
+            initial.candidates.iter().map(|c| c.guild_id).collect();
+        if locked.len() != initial.candidates.len()
+            || locked.contains(&0)
+            || locked.contains(&u64::MAX)
+        {
+            return Err(Failure::UNAVAILABLE);
+        }
         let _: SetGuildMembershipLockResponse = self
             .private(
                 "SetGuildMembershipLock",
@@ -36,6 +44,11 @@ impl Coordinator {
                 },
             )
             .await?;
+        let current_ids: std::collections::BTreeSet<_> =
+            current.candidates.iter().map(|c| c.guild_id).collect();
+        if current_ids != locked || current_ids.len() != current.candidates.len() {
+            return Err(Failure::UNAVAILABLE);
+        }
         let existing: GetScheduledGuildsResponse = self
             .private(
                 "GetScheduledGuilds",
