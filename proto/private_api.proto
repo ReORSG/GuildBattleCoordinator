@@ -185,6 +185,8 @@ message GetGuildBattleAssignmentRequest {
 message GetGuildBattleAssignmentResponse {
   bool exists = 1; // GameServer割当が存在する場合true
   string game_server_instance_id = 2; // `Exists=true`の場合は非空の所有GameServer Instance ID、falseは空文字
+  uint64 start_at = 3; // UNIX epoch microseconds.
+  uint64 end_at = 4; // UNIX epoch microseconds.
 }
 
 message SaveGuildBattlePartyRequest {

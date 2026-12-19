@@ -93,7 +93,7 @@ enum AbilityEffectID {
   ABILITY_EFFECT_TARGET_DEFENSE_DOWN_PRIORITY = 15; // 通常攻撃で防御力DOWN状態の敵を優先対象とする.
   ABILITY_EFFECT_DRAW_AGGRO_IGNORE = 16; // 通常攻撃時に敵のひきつけ効果を無視する.
   ABILITY_EFFECT_AVOIDANCE_COUNTER = 17; // 同一被攻撃イベントで回避と反撃の両方を扱う.
-  ABILITY_EFFECT_SURVIVE_AT_ONE_HP = 18; // 戦闘不能になるダメージを受ける場合にHP1で耐える.
+  ABILITY_EFFECT_SURVIVE_AT_ONE_HP = 18; // 戦闘不能になるダメージでHP1耐久。Questはmin(現在HP,1)で回復させない。
   ABILITY_EFFECT_INCAPACITATED_ALLY_COUNT_STAT_CORRECTION = 19; // 戦闘不能の味方人数に応じて自身の攻撃力/防御力を補正する.
   ABILITY_EFFECT_CASTLE_BREAK_DAMAGE_INCREASE = 20; // 騎士団戦のキャッスルブレイクダメージを倍率増加させる.
 }
@@ -115,7 +115,7 @@ enum TacticsEffectID {
 
 enum TacticsHpRecoveryType {
   TACTICS_HP_RECOVERY_INCAPACITATED_FULL = 0; // HP0のキャラクターだけを対象とし, 最大HPの100%まで回復する.
-  TACTICS_HP_RECOVERY_POSITIVE_HP_RATE = 1; // HP1以上のキャラクターだけを対象とし, マスターデータの割合だけ回復する.
+  TACTICS_HP_RECOVERY_POSITIVE_HP_RATE = 1; // 有限HP>0のキャラクターだけを対象とし, マスターデータの割合だけ回復する.
 }
 
 enum TacticsBattleSpecialType {
@@ -405,7 +405,7 @@ message Player {
 }
 
 message PartyCharacterStatus {
-  uint32 id = 1; // キャラクターID. 論理型CharacterID.
+  uint32 id = 1; // 合成キャラクターID. 論理型CharacterID.
   float max_hp = 2; // 従者補正適用後の編成時最大HP. 現在HPは保持しない. 論理型Float32.
   float attack = 3; // 従者補正適用後の編成時攻撃力. 論理型Float32.
   float defense = 4; // 従者補正適用後の編成時防御力. 論理型Float32.
@@ -422,12 +422,12 @@ message BuffDebuffEffectState {
 message StatusAbnormalityState {
   StatusAbnormalityID status_id = 1; // 現在付与されている状態異常ID.
   uint32 elapsed_turns = 2; // 状態異常付与ターンを1として数える経過ターン数. 同一状態異常の再付与時は1へ戻す.
-  uint32 poison_cycle_turns = 3; // 毒ダメージの3ターン周期を管理する経過カウント. 毒以外では0. 毒再付与時はリセットしない.
-  uint32 poison_strength_permille = 4; // Poison: 100 or 200. Other statuses: 0.
+  uint32 poison_cycle_turns = 3; // 毒ダメージの3ターン周期を管理する経過カウント. Questでは残存した自然解除判定の累積回数も兼ねる. 毒以外では0. 毒再付与成功時は0へ戻す.
+  uint32 poison_strength_permille = 4; // 毒なら100（通常）または200（強化）。他状態では0。
 }
 
 message SkillBattleState {
-  uint32 skill_id = 1; // この状態が管理するSkillID（通常SkillまたはUF）。論理型SkillID。
+  uint32 skill_id = 1; // この状態が管理するSkillID（通常SkillまたはUF）。Main未所持は0（回数0）。0は実Master参照に使わない。
   uint32 activation_count = 2; // 当該戦闘中にこのSkillIDが発動した累計回数. 論理型Count.
 }
 
@@ -438,7 +438,7 @@ message AbilityBattleState {
   uint32 ally_ko_stack_count = 4; // SCALE_WITH_ALLY_KO_COUNTの成立済みスタック数。蘇生しても維持、Quest Wave間引継ぎ。新戦闘で0。
 }
 
-// オフラインQuestの端末内編集済み編成。`./settings/quest_party.json`が永続正本。
+// オフラインQuestの戦闘入力。端末の`./settings/quest_party.json`のSchema 6保存集合から選択・所持検証して投影する。
 // Arena/GuildBattleのServer編成メッセージと混用しない。
 message QuestPartyAbilitySlotData {
   uint32 slot_index = 1; // Abilityスロット番号0または1。装備なしのスロットも必ず保持する。
@@ -446,9 +446,10 @@ message QuestPartyAbilitySlotData {
 }
 
 message QuestPartyMemberData {
-  uint32 character_id = 1; // GameAssetsで登録されたCharacterID。編成内で一意。
+  uint32 character_id = 1; // Client配布Masterで登録された合成CharacterID。編成内で一意。
   uint32 position_no = 2; // Formation内部番号1..9。編成内で一意。
   repeated QuestPartyAbilitySlotData ability_slots = 3; // 必ず2件。slot_index=0,1を1件ずつ保持。未装備はability_id=0。
+  repeated uint32 follower_character_ids = 4; // 固定2枠。0は未設定、正数は検証済み合成CharacterID。
 }
 
 message QuestPartyData {
@@ -460,15 +461,17 @@ message QuestPartyData {
 // Skill由来の反撃・挑発・追撃および次回攻撃補正は一時状態として保持する。
 message SkillNextAttackDamageState {
   uint32 source_skill_id = 1;
-  float damage_multiplier = 2;
+  float damage_multiplier = 2; // Quest: 由来別f32、単体公称1.00..4.675。最大2件、合成値は保存しない。
 }
 
 message SkillTemporaryEffectState {
   uint32 source_skill_id = 1;
   AbilityEffectID ability_effect_id = 2;
-  uint32 remaining_turns = 3; // 発動ターンを第1ターンとし10ターン目終了で失効。有効な間、同じAbilityEffectIDの再付与では変更しない。
+  uint32 remaining_turns = 3; // 発動ターンを第1ターンとし他Modeでは10ターン目終了で失効。有効な間、同じAbilityEffectIDの再付与では変更しない。 Questでは初期残存10、通常全体ターン更新で自然解除なしの個体だけ1減算し、0で失効（付与後最初の対象更新から数える）。割り込み終了・自然解除成立個体・Wave境界では減算しない。
 }
 
+// QuestのWave開始SnapshotはQuest Runtime設計の19必須キーの専用JSON Wire。Protoの既定JSON表現とは異なる。
+// 自身の特殊Skillの持続・一回消費状態。効果量は固定Masterから導出する。
 message SkillSpecialEffectState {
   uint32 source_skill_id = 1;
   string code = 2;
@@ -476,14 +479,14 @@ message SkillSpecialEffectState {
 }
 
 message CharacterBattle {
-  uint32 id = 1; // キャラクターID. 論理型CharacterID.
+  uint32 id = 1; // 合成キャラクターID. 論理型CharacterID.
   CharacterAttribute attribute = 2; // キャラクター属性.
   HitPoints hp = 3; // 戦闘中の最大HPと現在HP.
   float attack = 4; // 従者等の補正適用後の戦闘計算用攻撃力. 論理型Float32.
   float defense = 5; // 従者等の補正適用後の戦闘計算用防御力. 論理型Float32.
   SpeedRank speed = 6; // 戦闘で使用する速度ランク.
   uint32 bp = 7; // キャラクターBP.wire上はuint32, 論理型BP.
-  SkillBattleState skill_state = 8; // 戦闘中のメインスキルIDと累計発動回数.
+  SkillBattleState skill_state = 8; // 戦闘中のメインスキルIDと累計発動回数。未所持はID0・回数0。
   repeated uint32 tactics_ids = 9; // 戦闘で使用可能なタクティクスID一覧. 各要素は論理型TacticsID.
   repeated AbilityBattleState ability_states = 10; // Abilityスロット順の戦闘中アビリティ状態一覧. AbilityIDごとに累計発動回数とターン内発動済み状態を保持する.
   uint64 owner_player_id = 11; // このキャラクターを編成しているプレイヤーID. 同順位抽選の初期順序決定に使用する. 論理型PlayerID.
@@ -493,8 +496,8 @@ message CharacterBattle {
   repeated SkillTemporaryEffectState skill_temporary_effects = 15; // Skillから付与された一時効果。Quest Wave間で継続。
   repeated SkillNextAttackDamageState skill_next_attack_damage = 16; // 次回攻撃時に消費する補正。Quest Wave間で継続。
   SkillBattleState uf_skill_state = 17; // 必須のUF状態。未所持はskill_id=0, activation_count=0。通常Skillと発動回数を分離。
-  repeated AbilityEffectID skill_reaction_used_effects = 18;
-  repeated SkillSpecialEffectState skill_special_effects = 19;
+  repeated AbilityEffectID skill_reaction_used_effects = 18; // 3Mode共通。同一ターン成立済みのCOUNTER=3/DRAW_AGGRO=11/PURSUIT=12。昇順・重複なし。
+  repeated SkillSpecialEffectState skill_special_effects = 19; // 特殊Skillの保持状態。Wave間継続。
 }
 
 message HitPoints {
@@ -542,7 +545,7 @@ message TacticsBattleSpecialData {
 
 message TacticsHpRecoveryData {
   TacticsHpRecoveryType recovery_type = 1; // HP回復方式.
-  float recovery_rate = 2; // HP1以上回復方式で対象最大HPへ乗算する割合. HP0全回復方式では1.0として扱う. 論理型Rate.
+  float recovery_rate = 2; // 生存者（有限HP>0）回復方式で対象最大HPへ乗算する割合. HP0全回復方式では1.0として扱う. 論理型Rate.
 }
 
 message TacticsActiveEffectState {

@@ -256,7 +256,7 @@ message BattleCharacterStatus {
   float defense = 5;
   SpeedRank speed_rank = 6;
   repeated uint32 ability_id = 7; // AbilityID. Exactly 2 elements.
-  uint32 main_skill_id = 8; // SkillID.
+  uint32 main_skill_id = 8; // SkillID。候補なしの場合は0（未設定）。
   float max_hp = 9; // 戦闘計算で使用する最大HP.
 }
 
@@ -348,7 +348,7 @@ message ArenaPartyCharacter {
   uint32 position = 2; // FormationSlotID.
   repeated uint32 follower_character_id = 3; // Exactly 2 elements. Empty uses 0.
   repeated uint32 ability_id = 4; // Exactly 2 elements. Empty uses 0.
-  uint32 main_skill_id = 5;
+  uint32 main_skill_id = 5; // 候補なしの場合は0（未設定）。
 }
 
 message GuildBattlePartyCharacter {
@@ -356,7 +356,7 @@ message GuildBattlePartyCharacter {
   uint32 priority_position = 2; // FormationSlotID.
   repeated uint32 follower_character_id = 3; // Exactly 2 elements. Empty uses 0.
   repeated uint32 ability_id = 4; // Exactly 2 elements. Empty uses 0.
-  uint32 main_skill_id = 5;
+  uint32 main_skill_id = 5; // 候補なしの場合は0（未設定）。
 }
 
 message TacticsActiveEffectState {
