@@ -1,0 +1,154 @@
+syntax = "proto3";
+
+package game.guildbattle.replay;
+
+// 騎士団戦リプレイファイルはGuildBattleReplayEnvelopeを
+// Protocol Buffersでserializeし, 各Messageの前にvarint長を付与した
+// length-delimited Message列として保存する.
+
+enum GuildBattleReplayProcessType {
+  GUILD_BATTLE_REPLAY_CREATE = 0;
+  GUILD_BATTLE_REPLAY_SORTIE = 1;
+  GUILD_BATTLE_REPLAY_TACTICS = 2;
+  GUILD_BATTLE_REPLAY_HEAL = 3;
+  GUILD_BATTLE_REPLAY_REVIVE = 4;
+  GUILD_BATTLE_REPLAY_ITEM = 5;
+  GUILD_BATTLE_REPLAY_JOIN = 6;
+  GUILD_BATTLE_REPLAY_TAVERN_RECOVERY = 7;
+}
+
+enum HealState {
+  HEAL_STATE_NONE = 0;
+  HEAL_STATE_HEALING = 1;
+  HEAL_STATE_COMPLETED = 2;
+}
+
+enum ReviveState {
+  REVIVE_STATE_ANNIHILATED = 0;
+  REVIVE_STATE_REVIVING = 1;
+  REVIVE_STATE_COMPLETED = 2;
+  REVIVE_STATE_NORMAL = 3;
+}
+
+message GuildBattlePartyCharacter {
+  uint32 character_id = 1;
+  uint32 priority_position = 2;
+  repeated uint32 follower_character_id = 3; // 必ず2要素. indexが従者枠番号(0,1). 空枠は0。
+  repeated uint32 ability_id = 4; // 必ず2要素. indexがAbility枠番号(0,1). 空枠は0。
+  uint32 main_skill_id = 5; // メイン未設定は0。
+  uint32 party_slot_no = 6; // 0..9. 固定長配列上の編成スロットID.
+  float facility_adjusted_attack = 7; // Preload時点の基礎攻撃力 + 武器庫Lv*10.
+  float facility_adjusted_max_hp = 8; // Preload時点の基礎最大HP + 食糧庫Lv*20.
+  float facility_adjusted_defense = 9; // Preload時点の基礎防御力 + 鍛冶屋Lv*10.
+}
+
+message PlayerItemData {
+  uint32 item_id = 1;
+  uint32 quantity = 2;
+}
+
+message GuildLevelData {
+  uint64 guild_id = 1;
+  uint32 castle_level = 2;
+  uint32 armory_level = 3;
+  uint32 food_storage_level = 4;
+  uint32 smithy_level = 5;
+  uint32 strategy_office_level = 6;
+  uint32 tavern_level = 7;
+}
+
+message GuildBattleReplayPlayerSnapshot {
+  uint64 player_id = 1;
+  uint32 max_bp = 2;
+  uint32 formation_id = 3;
+  repeated GuildBattlePartyCharacter characters = 4; // 有効Characterだけをslot_no付きで保存する.
+  repeated PlayerItemData items = 5;
+}
+
+message GuildBattleReplayGuildSnapshot {
+  GuildLevelData guild = 1;
+  repeated uint64 member_player_id = 2;
+  repeated GuildBattleReplayPlayerSnapshot participants = 3;
+}
+
+message GuildBattleInitialSnapshot {
+  repeated GuildBattleReplayGuildSnapshot guilds = 1; // 必ず2件.
+}
+
+message GuildBattleCreateLogPayload {
+  uint64 time = 1; // UNIX epochからのマイクロ秒.
+  uint64 guild_battle_id = 2;
+  uint64 initial_seed = 3;
+  repeated uint64 guild_id = 4; // 必ず2件.
+  GuildBattleInitialSnapshot initial_snapshot = 5;
+  string version = 6;
+}
+
+message GuildBattleJoinLogPayload {
+  uint64 time = 1;
+  uint64 guild_battle_id = 2;
+  uint64 player_id = 3;
+}
+
+message GuildBattleSortieLogPayload {
+  uint64 time = 1;
+  uint64 guild_battle_id = 2;
+  uint64 sequence = 3;
+  uint64 player_id = 4;
+  repeated uint32 select_id = 5; // 有効な選択IDだけを順序どおり保存する. 最大5件.
+}
+
+message GuildBattleTacticsLogPayload {
+  uint64 time = 1;
+  uint64 guild_battle_id = 2;
+  uint64 player_id = 3;
+  uint32 tactics_id = 4;
+}
+
+message GuildBattleItemLogPayload {
+  uint64 time = 1;
+  uint64 guild_battle_id = 2;
+  uint64 player_id = 3;
+  uint32 item_id = 4;
+  uint32 quantity_before = 5; // Create Snapshot由来の当該Battle内消費前Item残数。DB全体残数ではない。
+  uint32 quantity_after = 6; // 対戦内の消費後残数（1減）。DBへの後追い反映時はReplay連続性を検証する。
+}
+
+message GuildBattleHealLogPayload {
+  uint64 time = 1;
+  uint64 guild_battle_id = 2;
+  uint64 player_id = 3;
+  HealState heal_state = 4;
+}
+
+message GuildBattleReviveLogPayload {
+  uint64 time = 1;
+  uint64 guild_battle_id = 2;
+  uint64 player_id = 3;
+  ReviveState revive_state = 4;
+}
+
+message GuildBattleTavernRecoveryLogPayload {
+  uint64 time = 1; // UNIX epoch microseconds.
+  uint64 guild_battle_id = 2;
+  uint64 player_id = 3; // 回復を行ったPlayerID.
+  uint64 guild_id = 4; // 使用時の所属GuildID.
+  uint32 bp_after = 5; // 回復後BP.
+  uint32 remaining_uses_after = 6; // 成立後の酒場残回数. 0..3。既存wire field 6は維持.
+  uint64 next_recovery_at = 7; // 次の1回分が回復するUTC epoch microseconds. 満量なら0.
+}
+
+message GuildBattleReplayEnvelope {
+  GuildBattleReplayProcessType process_type = 1;
+  uint64 event_index = 10; // GuildBattleIDごとに1から採番する確定Event番号。Create=1、以後は連続増加。0は禁止。
+  oneof payload {
+    GuildBattleCreateLogPayload create = 2;
+    GuildBattleSortieLogPayload sortie = 3;
+    GuildBattleTacticsLogPayload tactics = 4;
+    GuildBattleHealLogPayload heal = 5;
+    GuildBattleReviveLogPayload revive = 6;
+    GuildBattleItemLogPayload item = 7;
+    GuildBattleJoinLogPayload join = 8;
+    GuildBattleTavernRecoveryLogPayload tavern_recovery = 9;
+  }
+}
